@@ -1,0 +1,14 @@
+# Plantilla opcional para adjuntar wg-easy a una red existente de proxy.
+# Activar explícitamente con:
+# docker compose -f compose.yaml -f docker.override.yaml up -d
+# Antes, crea la red externa `proxy` y configura TLS y acceso al panel.
+#
+# services:
+#   wg-easy:
+#     networks:
+#       - wg
+#       - proxy
+#
+# networks:
+#   proxy:
+#     external: true
