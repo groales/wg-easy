@@ -53,8 +53,6 @@ Si la red `proxy` ya existe, no vuelvas a crearla. Compose crea o conecta el vol
 - El Compose base usa la red predeterminada de Compose con direcciones dinámicas. El override añade además la red externa `proxy`.
 - `compose.override.yaml` conecta wg-easy a `proxy`; el proxy puede acceder al panel en `http://wg-easy:51821`.
 - El override no retira el mapeo base `51821:51821/tcp`: el GUI continúa publicado también en todas las interfaces del host. Restringe ese puerto con el firewall si quieres que el acceso público pase solo por el proxy.
-- El override es un archivo local versionado en este proyecto; `.gitignore` no lo excluye. La red externa `proxy` debe ser creada y administrada por separado.
-- No hay `.env` ni variables de aplicación en esta configuración.
 
 ## Operación
 
@@ -87,8 +85,58 @@ Haz una copia de seguridad del volumen `wireguard` antes de actualizaciones o ca
 - La configuración base no restringe el GUI a localhost ni activa TLS. No expongas directamente el panel HTTP a Internet; limita TCP `51821` al proxy o a una red administrativa.
 - El primer acceso permite crear las credenciales administrativas desde el asistente de wg-easy.
 
-## Acceso de clientes VPN a la LAN mediante NAT
+## Archivos Compose
 
-La configuración persistente actual incluye masquerade IPv4 para la subred VPN `10.8.0.0/24` hacia `eth0` y reglas de forwarding. Para llegar a dispositivos LAN, añade la subred real de la LAN a **Allowed IPs** del cliente y reconéctalo. La subred LAN no debe solaparse con la red local del cliente ni con la red Docker. En Ubuntu, verifica que `net.ipv4.ip_forward=1` esté activo y que el firewall permita el forwarding necesario. Docker también aplica NAT para el tráfico saliente de la red bridge. No hace falta una ruta estática de retorno en el router para este modo NAT.
+Los desplegables siguientes muestran el contenido vigente de los archivos del repositorio.
 
-El archivo Compose establece forwarding dentro del contenedor; no configura por sí solo el firewall del host ni garantiza conectividad VPN-LAN. Verifica el acceso desde un cliente WireGuard hacia una dirección LAN.
+<details>
+<summary>compose.yaml</summary>
+
+```yaml
+services:
+  wg-easy:
+    image: ghcr.io/wg-easy/wg-easy:15
+    container_name: wg-easy
+    volumes:
+      - wireguard:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "51820:51820/udp"
+      - "51821:51821/tcp"
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv6.conf.all.disable_ipv6=0
+      - net.ipv6.conf.all.forwarding=1
+      - net.ipv6.conf.default.forwarding=1
+
+volumes:
+  wireguard:
+    name: wireguard
+```
+
+</details>
+
+<details>
+<summary>compose.override.example.yaml</summary>
+
+```yaml
+# Plantilla de override opcional para una red externa de proxy inverso.
+# La red `proxy` debe existir; configura TLS, autenticación y confianza del proxy.
+services:
+  wg-easy:
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: proxy
+```
+
+</details>
