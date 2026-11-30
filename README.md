@@ -25,7 +25,7 @@ Despliegue de [wg-easy](https://github.com/wg-easy/wg-easy), una interfaz web pa
 Cuando el repositorio esté disponible en un remoto configurado por ti:
 
 ```sh
-git clone <URL-del-repositorio> wg-easy
+git clone https://github.com/groales/wg-easy wg-easy
 cd wg-easy
 docker compose config --quiet
 docker compose up -d --pull always
