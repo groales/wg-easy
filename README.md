@@ -1,6 +1,6 @@
 # wg-easy
 
-Despliegue de [wg-easy](https://github.com/wg-easy/wg-easy), una interfaz web para administrar un servidor WireGuard y sus clientes VPN. Se usa la imagen del proyecto `ghcr.io/wg-easy/wg-easy:15` y el Compose recomendado por el mantenedor, sin variables de entorno personalizadas.
+Despliegue de [wg-easy](https://github.com/wg-easy/wg-easy), una interfaz web para administrar un servidor WireGuard y sus clientes VPN. Usa la imagen mantenida por el proyecto `ghcr.io/wg-easy/wg-easy:15` y el volumen persistente global `wireguard`.
 
 ## Referencias oficiales
 
@@ -9,19 +9,20 @@ Despliegue de [wg-easy](https://github.com/wg-easy/wg-easy), una interfaz web pa
 - Instalación básica con Compose: <https://wg-easy.github.io/wg-easy/latest/examples/tutorials/basic-installation/>
 - Configuración de red enrutada sin NAT: <https://wg-easy.github.io/wg-easy/latest/examples/tutorials/routed/>
 - Imagen publicada: <https://github.com/wg-easy/wg-easy/pkgs/container/wg-easy>
+- Redes y merge de archivos Compose: <https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/>
 
 ## Requisitos y puertos
 
-- Docker Engine y Docker Compose en una arquitectura compatible, por ejemplo x86_64 o arm64.
-- Un host administrable y una IP pública o nombre DNS para que los clientes lleguen al servidor.
-- UDP `51820` para WireGuard. Permite este puerto en el firewall del host y reenvíalo desde el router perimetral si el servidor está detrás de NAT.
-- TCP `51821` para la interfaz web. El Compose original lo publica en todas las interfaces; restringe el acceso mediante el firewall o un proxy TLS confiable.
-- El contenedor requiere `NET_ADMIN`, `SYS_MODULE`, `/lib/modules` en solo lectura y los sysctls de reenvío incluidos en `compose.yaml`.
-- Docker debe poder crear una red bridge con IPv6; el archivo declara las subredes `10.42.42.0/24` y `fdcc:ad94:bacf:61a3::/64`.
+- Docker Engine y Docker Compose en una arquitectura compatible, como x86_64 o arm64.
+- Una IP pública o un nombre DNS para que los clientes puedan alcanzar el servidor.
+- UDP `51820` para WireGuard. Abre este puerto en el firewall y configúralo en el router perimetral si el host está detrás de NAT.
+- TCP `51821` para la interfaz web. El Compose base lo publica en todas las interfaces.
+- Para el override, debe existir una red Docker externa llamada `proxy`, y el proxy inverso debe estar conectado a esa misma red.
+- El contenedor necesita las capacidades `NET_ADMIN` y `SYS_MODULE`, acceso de solo lectura a `/lib/modules` y los sysctls declarados en Compose.
 
 ## Despliegue clonando el repositorio
 
-Cuando el repositorio se publique en un remoto que tú hayas configurado:
+Cuando el repositorio esté disponible en un remoto configurado por ti:
 
 ```sh
 git clone <URL-del-repositorio> wg-easy
@@ -30,28 +31,30 @@ docker compose config --quiet
 docker compose up -d --pull always
 ```
 
-Este proyecto no tiene remoto configurado. No publiques el repositorio ni añadas un remoto sin decidirlo explícitamente.
+`compose.override.yaml` se carga automáticamente junto con `compose.yaml`. Si la red `proxy` no existe, crea esa red externa primero o despliega solo con el archivo base mediante `docker compose -f compose.yaml up -d --pull always`.
 
 ## Despliegue manual sin Git
 
-Copia `compose.yaml` al directorio de destino y ejecuta:
+Copia `compose.yaml` y `compose.override.yaml` al directorio de destino:
 
 ```sh
 mkdir -p ~/Developer/projects/docker/wg-easy
 cd ~/Developer/projects/docker/wg-easy
+docker network create proxy
 docker compose config --quiet
 docker compose up -d --pull always
 ```
 
-Compose crea el volumen nombrado `etc_wireguard` para almacenar la base de datos y la configuración de WireGuard en `/etc/wireguard` dentro del contenedor. No hace falta crear `.env`.
+Si la red `proxy` ya existe, no vuelvas a crearla. Compose crea o conecta el volumen global Docker `wireguard` y guarda allí `/etc/wireguard` (base de datos y configuración). Como el volumen tiene nombre explícito, lo comparten los despliegues que usen ese mismo nombre en el mismo Docker Engine; no elimines el volumen al detener el servicio.
 
 ## Persistencia y decisiones
 
-- El volumen Docker `etc_wireguard` persiste la configuración, la base de datos y los datos de clientes. No ejecutes `docker compose down -v` si quieres conservarlos.
-- Se conserva la red bridge IPv4/IPv6, la dirección estática, las capacidades, los puertos y los sysctls del Compose que proporciona el mantenedor.
-- No se define `environment:` porque se solicitó usar el Compose original sin variables de entorno.
-- `.gitignore` excluye `.env`, `.env.example`, datos locales y `.DS_Store`; el volumen nombrado no se almacena como archivos del repositorio.
-- `docker.override.yaml` y `docker.override.example.yaml` son plantillas opcionales para conectar un proxy existente. No se aplican automáticamente; revisa las instrucciones y TLS antes de activarlas.
+- El volumen Docker `wireguard` conserva la base de datos y configuración de wg-easy. `docker compose down` no lo elimina; `docker compose down -v` sí puede eliminar volúmenes gestionados por Compose, así que evita `-v` para conservar datos.
+- El Compose base usa la red predeterminada de Compose con direcciones dinámicas. El override añade además la red externa `proxy`.
+- `compose.override.yaml` conecta wg-easy a `proxy`; el proxy puede acceder al panel en `http://wg-easy:51821`.
+- El override no retira el mapeo base `51821:51821/tcp`: el GUI continúa publicado también en todas las interfaces del host. Restringe ese puerto con el firewall si quieres que el acceso público pase solo por el proxy.
+- El override es un archivo local versionado en este proyecto; `.gitignore` no lo excluye. La red externa `proxy` debe ser creada y administrada por separado.
+- No hay `.env` ni variables de aplicación en esta configuración.
 
 ## Operación
 
@@ -64,35 +67,28 @@ docker compose ps
 # Registros
 docker compose logs -f wg-easy
 
-# Validar Compose
+# Validar la configuración combinada
 docker compose config --quiet
 
-# Actualizar la etiqueta principal 15
+# Actualizar la imagen
 docker compose up -d --pull always
 
-# Detener y retirar el contenedor y la red, conservando el volumen
+# Parar y retirar contenedor y redes del proyecto; conserva el volumen global
 docker compose down
 ```
 
-Haz copias de seguridad del volumen `etc_wireguard` antes de actualizar o cambiar configuración. El mantenedor recomienda `docker compose down` y `docker compose up -d` para reiniciar el servicio, en lugar de `stop`/`start`.
+Haz una copia de seguridad del volumen `wireguard` antes de actualizaciones o cambios importantes. El mantenedor recomienda `docker compose down` y `docker compose up -d` para recrear el servicio, en lugar de limitarse a `stop` y `start`.
 
 ## Acceso y seguridad
 
-- Panel: <http://localhost:51821> o `http://<IP-del-host>:51821` si el firewall permite ese acceso.
-- VPN: los clientes usan la IP pública o nombre DNS del servidor mediante UDP `51820`.
-- El panel del Compose original no está limitado a localhost ni configura TLS. No lo expongas directamente a Internet en HTTP; limita TCP `51821` a una red administrativa o publícalo detrás de un proxy con HTTPS y controles de acceso.
-- El primer acceso permite configurar la cuenta administradora desde el asistente de wg-easy.
-- El acceso de los clientes a la LAN depende de rutas, reenvío, firewall y NAT o rutas de retorno en la infraestructura; publicar el puerto WireGuard por sí solo no habilita el acceso a toda la red.
+- Panel mediante el proxy: configura un host/ruta hacia `http://wg-easy:51821` y habilita TLS y controles de acceso en el proxy.
+- Panel directo, si el firewall lo permite: <http://localhost:51821> o `http://<IP-del-host>:51821`.
+- VPN: los clientes se conectan a la IP pública o nombre DNS del servidor por UDP `51820`.
+- La configuración base no restringe el GUI a localhost ni activa TLS. No expongas directamente el panel HTTP a Internet; limita TCP `51821` al proxy o a una red administrativa.
+- El primer acceso permite crear las credenciales administrativas desde el asistente de wg-easy.
 
-## Permitir desde la VPN el acceso a equipos de la LAN
+## Acceso de clientes VPN a la LAN mediante NAT
 
-No basta con cambiar Compose ni con activar el reenvío IP del contenedor. En Ubuntu, el host debe reenviar paquetes entre las interfaces, el firewall debe permitir el tráfico de `FORWARD`, y la LAN debe saber devolver las respuestas hacia la subred de clientes WireGuard. La configuración concreta depende de la subred de la LAN, la subred VPN, la interfaz del host, el firewall y si se elige NAT o enrutamiento.
+La configuración persistente actual incluye masquerade IPv4 para la subred VPN `10.8.0.0/24` hacia `eth0` y reglas de forwarding. Para llegar a dispositivos LAN, añade la subred real de la LAN a **Allowed IPs** del cliente y reconéctalo. La subred LAN no debe solaparse con la red local del cliente ni con la red Docker. En Ubuntu, verifica que `net.ipv4.ip_forward=1` esté activo y que el firewall permita el forwarding necesario. Docker también aplica NAT para el tráfico saliente de la red bridge. No hace falta una ruta estática de retorno en el router para este modo NAT.
 
-Hay dos opciones habituales:
-
-1. **NAT/masquerade:** aplicar masquerade al tráfico que sale hacia la LAN desde la subred de clientes VPN y permitir el forwarding entre `wg0` y la interfaz LAN. La LAN ve el tráfico con la IP del servidor VPN; no se requieren rutas estáticas por cliente.
-2. **Enrutamiento sin NAT:** escoger una subred VPN que no se solape con la LAN, habilitar forwarding, permitir el tráfico entre redes en firewall y añadir en el router LAN una ruta estática para la subred VPN a través de la IP LAN del servidor. También hay que configurar la CIDR e interfaz en wg-easy como indica su guía. Esta alternativa conserva la IP individual de cada cliente.
-
-En ambos casos, configura `AllowedIPs` para incluir las redes LAN que quieras alcanzar. Para acceder a Internet completo por el túnel, también hay que enrutar el tráfico por defecto del cliente y configurar forwarding/NAT y reglas de firewall de salida. Limita el acceso a los segmentos y puertos necesarios; no habilites forwarding abierto sin reglas.
-
-La guía oficial de configuración enrutada usa `network_mode: host`, rutas estáticas y hooks específicos. No está activada en este Compose original: aplicarla requiere cambiar el modo de red y configurar Ubuntu y el router para tu topología. No se han aplicado cambios de red al host ni al router.
+El archivo Compose establece forwarding dentro del contenedor; no configura por sí solo el firewall del host ni garantiza conectividad VPN-LAN. Verifica el acceso desde un cliente WireGuard hacia una dirección LAN.

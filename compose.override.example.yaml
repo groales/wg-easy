@@ -1,0 +1,11 @@
+# Plantilla de override opcional para una red externa de proxy inverso.
+# La red `proxy` debe existir; configura TLS, autenticación y confianza del proxy.
+services:
+  wg-easy:
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: proxy
